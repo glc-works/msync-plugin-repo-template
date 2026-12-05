@@ -1,0 +1,39 @@
+{
+  "$schema": "../schemas/msync-src.schema.json",
+  "kind": "declarative_html",
+  "manifest": {
+    "pluginId": "example-html-selectors-id",
+    "name": "Example HTML Selectors (Template)",
+    "lang": "id",
+    "version": "1.0.0",
+    "abiVersion": 1,
+    "isNsfw": false,
+    "allowedHosts": ["reader.example.org", "cdn.reader.example.org"],
+    "maxRequestsPerMinute": 30
+  },
+  "baseUrl": "https://reader.example.org",
+  "searchUrlTemplate": "https://reader.example.org/search?q={query}&page={page}",
+  "chaptersUrlTemplate": "https://reader.example.org/series/{mangaId}",
+  "pagesUrlTemplate": "https://reader.example.org/read/{chapterId}",
+  "search": {
+    "item": "article.series-card",
+    "title": "h3.series-title",
+    "url": "a.series-link",
+    "author": ".series-author",
+    "cover": "img.series-cover",
+    "tags": ".genre-tag",
+    "nextPage": "a.pagination-next"
+  },
+  "chapters": {
+    "item": "li.chapter-row",
+    "name": "a.chapter-link",
+    "url": "a.chapter-link",
+    "scanlator": ".scanlator-group"
+  },
+  "pages": {
+    "image": "#reader-pages img.page-img"
+  },
+  "headers": {
+    "Referer": "https://reader.example.org/"
+  }
+}

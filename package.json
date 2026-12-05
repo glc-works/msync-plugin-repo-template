@@ -1,0 +1,17 @@
+{
+  "name": "msync-plugin-repo-template",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Template for separate Ed25519-signed non-APK MSync plugin repositories (BYOR, GitHub Pages).",
+  "scripts": {
+    "keygen": "node scripts/keygen.mjs",
+    "build": "node scripts/build-repo.mjs",
+    "build:dry": "node scripts/build-repo.mjs --ephemeral",
+    "verify": "node scripts/verify-repo.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

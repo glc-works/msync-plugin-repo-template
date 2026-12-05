@@ -1,0 +1,7 @@
+{
+  "repoId": "community-msync-template",
+  "name": "MSync Community Plugin Repo (Template)",
+  "website": "https://glc-works.github.io/msync-plugin-repo-template",
+  "baseUrl": "https://glc-works.github.io/msync-plugin-repo-template",
+  "signingKeyHex": ""
+}

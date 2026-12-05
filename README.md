@@ -1,0 +1,104 @@
+# MSync Portable Plugin Repository Template (BYOR • Non-APK)
+
+A standalone GitHub Pages template for publishing **third-party, non-APK MSync source plugin repositories** compatible with **`msync-sources` v2** across **Web PWA, Desktop (Tauri), Android, iOS, and HarmonyOS NEXT**.
+
+> **Zero APK installs & zero bundled sites**: MSync apps ship as empty shells (BYOR). Separate community repositories publish static `.msync-src.json` declarative JSON / HTML CSS-selector bundles alongside an **Ed25519-signed `index.json`** and **SHA-256 content hashes**.
+
+---
+
+## How It Works
+
+```
+plugins/*.msync-src.json
+        │
+        ▼  (GitHub Actions: npm run build)
+  1. Validates manifest, HTTPS-only, SSRF/private-IP guard, CSS/URL templates
+  2. Hashes exact raw bytes (SHA-256) → dist/plugins/*.msync-src.json
+  3. Signs PluginRepoIndex payload with Ed25519 secret → dist/index.json
+  4. Renders landing page with copyable URL & pinned key → dist/index.html
+        │
+        ▼  (GitHub Pages CDN)
+  https://<your-org>.github.io/<your-repo>/index.json
+        │
+        ▼  (MSync Client — Rust WASM / UniFFI / NAPI)
+  Verifies Ed25519 signature + pinned key + SHA-256 digest + active profile NSFW policy
+```
+
+---
+
+## 5-Minute Setup (Fork or "Use this template")
+
+### 1. Generate Your Ed25519 Signing Keypair
+Run locally (requires Node 20+, zero `npm install` needed — or use `msync plugin keygen` from [`msync-core`](https://github.com/glc-works/msync-core)):
+
+```bash
+npm run keygen
+```
+
+You will get:
+- `signingKeyHex` — **public key** (safe to commit in `repo.config.json`).
+- `privateSeedHex` — **private signing seed** (**NEVER commit this!**).
+
+### 2. Configure `repo.config.json`
+Edit [`repo.config.json`](./repo.config.json) with your repository details and your public `signingKeyHex`:
+
+```json
+{
+  "repoId": "my-community-repo",
+  "name": "My Community MSync Repo",
+  "website": "https://<your-user>.github.io/<your-repo>",
+  "baseUrl": "https://<your-user>.github.io/<your-repo>",
+  "signingKeyHex": "<64-hex-public-key-from-step-1>"
+}
+```
+
+### 3. Add GitHub Actions Secret & Enable GitHub Pages
+1. Go to **Settings → Secrets and variables → Actions → New repository secret**:
+   - Name: `MSYNC_REPO_SEED_HEX`
+   - Value: `<64-hex-privateSeedHex-from-step-1>`
+2. Go to **Settings → Pages → Build and deployment**:
+   - Source: **GitHub Actions**
+
+### 4. Add Your `.msync-src.json` Plugins
+Place declarative JSON (`kind: "declarative_json"`) or HTML CSS-selector (`kind: "declarative_html"`) bundles inside `plugins/`.
+See the placeholder examples in [`plugins/`](./plugins/) and JSON Schema in [`schemas/msync-src.schema.json`](./schemas/msync-src.schema.json) (gives automatic autocomplete & validation in VS Code).
+
+### 5. Push to `main` & Connect in MSync
+Push to `main` — GitHub Actions automatically validates, hashes, Ed25519-signs `dist/index.json`, and deploys to GitHub Pages.
+
+In **MSync → Sources → Portable Non-APK Plugin Repos (BYOR)**:
+1. Paste `https://<your-user>.github.io/<your-repo>/index.json`
+2. Optionally paste your `signingKeyHex` (or let MSync auto-pin it on first verification)
+3. Click **+ Add & Verify Repo** → install any plugin (SHA-256 verified inside Rust).
+
+---
+
+## Local Verification Commands
+
+```bash
+# Run unit tests (keygen, build, verify, tamper rejection, SSRF checks)
+npm test
+
+# Dry-run build & verify with a throwaway Ed25519 key (no secret required)
+npm run build:dry && npm run verify
+
+# Production build & verify with your real signing seed
+MSYNC_REPO_SEED_HEX="<your-64-hex-seed>" npm run build && npm run verify
+```
+
+Cross-check with the Rust CLI from `glc-works/msync-core`:
+
+```bash
+msync plugin verify-repo dist/index.json --allowed-host <your-user>.github.io --key-hex <signingKeyHex>
+```
+
+---
+
+## Security Rules Enforced by `msync-sources` v2
+- **HTTPS-only** & **SSRF/private-IP blocking** (`localhost`, `127.0.0.1`, `10.x`, `192.168.x`, IPv4-mapped IPv6 are rejected).
+- **Strict `allowedHosts` sandbox**: every request URL and extracted cover/page URL must match the plugin's declared `allowedHosts`.
+- **Profile NSFW isolation**: plugins with `"isNsfw": true` are completely hidden & blocked in Standard profiles (`NsfwPolicy::Block`) and only visible in explicitly opted-in Vault profiles (`NsfwPolicy::Allow`).
+- **Zero CAPTCHA/anti-bot bypass**: interactive Cloudflare/Turnstile pages return `ChallengeRequired` cleanly.
+
+## License
+Apache-2.0 — see [`LICENSE`](./LICENSE).

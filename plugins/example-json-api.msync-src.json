@@ -1,0 +1,17 @@
+{
+  "$schema": "../schemas/msync-src.schema.json",
+  "kind": "declarative_json",
+  "manifest": {
+    "pluginId": "example-json-api-en",
+    "name": "Example JSON Catalog (Template)",
+    "lang": "en",
+    "version": "1.0.0",
+    "abiVersion": 1,
+    "isNsfw": false,
+    "allowedHosts": ["api.example.org", "cdn.example.org"],
+    "maxRequestsPerMinute": 30
+  },
+  "searchUrlTemplate": "https://api.example.org/v1/search?q={query}&page={page}",
+  "chaptersUrlTemplate": "https://api.example.org/v1/manga/{mangaId}/chapters",
+  "pagesUrlTemplate": "https://api.example.org/v1/chapter/{chapterId}/pages"
+}
