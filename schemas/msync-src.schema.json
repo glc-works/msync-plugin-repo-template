@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://glc-works.github.io/msync-plugin-repo-template/schemas/msync-src.schema.json",
   "title": "MSync Portable Non-APK Source Plugin Bundle (.msync-src.json)",
-  "description": "Declarative JSON or HTML CSS-selector source plugin executed inside Rust msync-sources v2 sandbox.",
+  "description": "Portable non-APK source plugin (Tier-1 JSON, Tier-2 HTML CSS-selector, or Tier-3 wasmi WASM sandbox) executed inside Rust msync-sources.",
   "oneOf": [
     { "$ref": "#/$defs/declarativeJsonBundle" },
-    { "$ref": "#/$defs/declarativeHtmlBundle" }
+    { "$ref": "#/$defs/declarativeHtmlBundle" },
+    { "$ref": "#/$defs/wasmSandboxBundle" }
   ],
   "$defs": {
     "manifest": {
@@ -89,6 +90,22 @@
           "type": "object",
           "additionalProperties": { "type": "string" }
         }
+      }
+    },
+    "wasmSandboxBundle": {
+      "type": "object",
+      "required": ["kind", "manifest", "wasmBase64"],
+      "properties": {
+        "$schema": { "type": "string" },
+        "kind": { "const": "wasm_sandbox" },
+        "manifest": { "$ref": "#/$defs/manifest" },
+        "wasmBase64": {
+          "type": "string",
+          "minLength": 12,
+          "description": "Base64-encoded WebAssembly binary exporting memory, msync_alloc, msync_build_request, and msync_parse_response with zero host imports."
+        },
+        "maxFuel": { "type": "integer", "minimum": 10000, "maximum": 20000000, "default": 5000000 },
+        "maxMemoryPages": { "type": "integer", "minimum": 1, "maximum": 256, "default": 64 }
       }
     }
   }

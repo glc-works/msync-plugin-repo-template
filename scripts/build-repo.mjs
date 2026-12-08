@@ -63,8 +63,10 @@ export function validatePluginBundle(bundle, filename) {
     throw new Error(`${filename}: bundle must be a JSON object`);
   }
   const kind = bundle.kind;
-  if (kind !== "declarative_json" && kind !== "declarative_html") {
-    throw new Error(`${filename}: unsupported kind '${kind}' (expected declarative_json or declarative_html)`);
+  if (kind !== "declarative_json" && kind !== "declarative_html" && kind !== "wasm_sandbox") {
+    throw new Error(
+      `${filename}: unsupported kind '${kind}' (expected declarative_json, declarative_html, or wasm_sandbox)`,
+    );
   }
   const m = bundle.manifest;
   if (!m || typeof m !== "object") {
@@ -109,7 +111,7 @@ export function validatePluginBundle(bundle, filename) {
     checkTemplate(bundle.searchUrlTemplate, "searchUrlTemplate");
     checkTemplate(bundle.chaptersUrlTemplate, "chaptersUrlTemplate");
     checkTemplate(bundle.pagesUrlTemplate, "pagesUrlTemplate");
-  } else {
+  } else if (kind === "declarative_html") {
     assertHttpsPublicUrl(bundle.baseUrl, `${filename} baseUrl`, m.allowedHosts);
     checkTemplate(bundle.searchUrlTemplate, "searchUrlTemplate");
     if (bundle.chaptersUrlTemplate) checkTemplate(bundle.chaptersUrlTemplate, "chaptersUrlTemplate");
@@ -122,6 +124,17 @@ export function validatePluginBundle(bundle, filename) {
     }
     if (!bundle.pages?.image) {
       throw new Error(`${filename}: pages.image selector is required`);
+    }
+  } else if (kind === "wasm_sandbox") {
+    if (typeof bundle.wasmBase64 !== "string" || !bundle.wasmBase64.trim()) {
+      throw new Error(`${filename}: wasmBase64 must be a non-empty base64 string`);
+    }
+    const rawWasm = Buffer.from(bundle.wasmBase64.trim(), "base64");
+    if (rawWasm.length < 8 || rawWasm.length > 2 * 1024 * 1024) {
+      throw new Error(`${filename}: decoded WASM module size out of bounds (8..2097152 bytes)`);
+    }
+    if (rawWasm[0] !== 0x00 || rawWasm[1] !== 0x61 || rawWasm[2] !== 0x73 || rawWasm[3] !== 0x6d) {
+      throw new Error(`${filename}: decoded wasmBase64 does not start with \\0asm magic header`);
     }
   }
 
@@ -143,7 +156,7 @@ function renderLandingHtml({ index, indexUrl }) {
       (p) => `<tr>
         <td><strong>${escapeHtml(p.manifest.name)}</strong><br/><code>${escapeHtml(p.manifest.pluginId)}</code></td>
         <td><code>${escapeHtml(p.manifest.lang.toUpperCase())}</code></td>
-        <td>${p.kind === "declarative_html" ? "HTML Selectors" : "JSON API"}</td>
+        <td>${p.kind === "wasm_sandbox" ? "WASM Sandbox (Tier 3)" : p.kind === "declarative_html" ? "HTML Selectors" : "JSON API"}</td>
         <td><code>v${escapeHtml(p.manifest.version)}</code></td>
         <td>${p.manifest.isNsfw ? '<span class="badge warn">NSFW</span>' : '<span class="badge ok">SFW</span>'}</td>
         <td><code>${escapeHtml(p.sha256Hex.slice(0, 16))}…</code></td>

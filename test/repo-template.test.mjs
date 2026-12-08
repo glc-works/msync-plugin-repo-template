@@ -24,7 +24,7 @@ test("buildRepo + verifyBuiltRepo sign index.json, verify SHA-256 bundles, and r
       seedHex: pair.privateSeedHex,
       nowMs: 1733350000000,
     });
-    assert.equal(built.pluginCount, 2);
+    assert.equal(built.pluginCount, 3);
     assert.equal(built.signingKeyHex, pair.signingKeyHex);
     assert.ok(fs.existsSync(path.join(tmpOut, "index.json")));
     assert.ok(fs.existsSync(path.join(tmpOut, "index.html")));
@@ -33,7 +33,7 @@ test("buildRepo + verifyBuiltRepo sign index.json, verify SHA-256 bundles, and r
     // 1. Valid verification with pinned key
     const verified = verifyBuiltRepo({ distDir: tmpOut, expectedKeyHex: pair.signingKeyHex });
     assert.equal(verified.ok, true);
-    assert.equal(verified.verifiedPlugins, 2);
+    assert.equal(verified.verifiedPlugins, 3);
 
     // 2. Wrong pinned key fails
     assert.throws(
@@ -59,7 +59,7 @@ test("buildRepo + verifyBuiltRepo sign index.json, verify SHA-256 bundles, and r
   }
 });
 
-test("validatePluginBundle rejects insecure HTTP URLs and private/loopback SSRF hosts", () => {
+test("validatePluginBundle rejects insecure HTTP URLs, private SSRF hosts, and non-WASM payloads", () => {
   assert.throws(
     () =>
       validatePluginBundle(
@@ -100,5 +100,24 @@ test("validatePluginBundle rejects insecure HTTP URLs and private/loopback SSRF 
         "ssrf.msync-src.json",
       ),
     /private|disallowed/i,
+  );
+
+  assert.throws(
+    () =>
+      validatePluginBundle(
+        {
+          kind: "wasm_sandbox",
+          manifest: {
+            pluginId: "bad-wasm",
+            name: "Bad WASM",
+            lang: "en",
+            version: "1.0.0",
+            allowedHosts: ["api.example.org"],
+          },
+          wasmBase64: Buffer.from("not-a-wasm-binary").toString("base64"),
+        },
+        "bad-wasm.msync-src.json",
+      ),
+    /magic header/i,
   );
 });
