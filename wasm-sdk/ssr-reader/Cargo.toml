@@ -1,0 +1,19 @@
+[package]
+name = "msync-wasm-ssr-reader"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-import Tier-3 WASM starter kit for MSync (SSR JSON extraction, Latest/FilterList, locked chapters, and #msync-tile descrambling fragments)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
