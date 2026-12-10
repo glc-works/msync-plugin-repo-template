@@ -102,6 +102,9 @@ export function validatePluginBundle(bundle, filename) {
     const substituted = String(tpl || "")
       .replaceAll("{query}", "test")
       .replaceAll("{page}", "1")
+      .replaceAll("{sort}", "popular")
+      .replaceAll("{status}", "ongoing")
+      .replaceAll("{genre}", "action")
       .replaceAll("{mangaId}", "test")
       .replaceAll("{mangaUrl}", baseForMangaUrl ? `${baseForMangaUrl.replace(/\/+$/, "")}/manga/test` : "https://example.invalid/manga/test")
       .replaceAll("{chapterId}", "test");
@@ -112,6 +115,7 @@ export function validatePluginBundle(bundle, filename) {
     if (bundle.baseUrl) assertHttpsPublicUrl(bundle.baseUrl, `${filename} baseUrl`, m.allowedHosts);
     checkTemplate(bundle.searchUrlTemplate, "searchUrlTemplate");
     if (bundle.popularUrlTemplate) checkTemplate(bundle.popularUrlTemplate, "popularUrlTemplate");
+    if (bundle.latestUrlTemplate) checkTemplate(bundle.latestUrlTemplate, "latestUrlTemplate");
     checkTemplate(bundle.chaptersUrlTemplate, "chaptersUrlTemplate");
     checkTemplate(bundle.pagesUrlTemplate, "pagesUrlTemplate");
     if (
@@ -124,6 +128,7 @@ export function validatePluginBundle(bundle, filename) {
     assertHttpsPublicUrl(bundle.baseUrl, `${filename} baseUrl`, m.allowedHosts);
     checkTemplate(bundle.searchUrlTemplate, "searchUrlTemplate");
     if (bundle.popularUrlTemplate) checkTemplate(bundle.popularUrlTemplate, "popularUrlTemplate");
+    if (bundle.latestUrlTemplate) checkTemplate(bundle.latestUrlTemplate, "latestUrlTemplate");
     if (bundle.chaptersUrlTemplate) {
       checkTemplate(bundle.chaptersUrlTemplate, "chaptersUrlTemplate", bundle.baseUrl);
     }

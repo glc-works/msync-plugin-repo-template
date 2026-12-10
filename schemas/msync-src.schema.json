@@ -41,6 +41,7 @@
         "baseUrl": { "type": ["string", "null"], "pattern": "^https://" },
         "searchUrlTemplate": { "type": "string", "pattern": "^https://" },
         "popularUrlTemplate": { "type": ["string", "null"], "pattern": "^https://" },
+        "latestUrlTemplate": { "type": ["string", "null"], "pattern": "^https://" },
         "chaptersUrlTemplate": { "type": "string", "pattern": "^https://" },
         "pagesUrlTemplate": { "type": "string", "pattern": "^https://" },
         "responseFormat": { "type": ["string", "null"], "enum": ["msync", "heancms", "iken", null] },
@@ -60,6 +61,7 @@
         "baseUrl": { "type": "string", "pattern": "^https://" },
         "searchUrlTemplate": { "type": "string", "pattern": "^https://" },
         "popularUrlTemplate": { "type": ["string", "null"], "pattern": "^https://" },
+        "latestUrlTemplate": { "type": ["string", "null"], "pattern": "^https://" },
         "chaptersUrlTemplate": { "type": ["string", "null"] },
         "chaptersMethod": { "type": ["string", "null"], "enum": ["GET", "POST", null] },
         "chaptersSuffix": { "type": ["string", "null"] },
@@ -116,7 +118,8 @@
           "description": "Base64-encoded WebAssembly binary exporting memory, msync_alloc, msync_build_request, and msync_parse_response with zero host imports."
         },
         "maxFuel": { "type": "integer", "minimum": 10000, "maximum": 20000000, "default": 5000000 },
-        "maxMemoryPages": { "type": "integer", "minimum": 1, "maximum": 256, "default": 64 }
+        "maxMemoryPages": { "type": "integer", "minimum": 1, "maximum": 256, "default": 64 },
+        "supportsLatest": { "type": "boolean", "default": false }
       }
     }
   }

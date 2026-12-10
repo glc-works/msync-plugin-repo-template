@@ -84,6 +84,7 @@ export function buildMangaThemesiaPlugin({
     },
     baseUrl: cleanBase,
     popularUrlTemplate: `${cleanBase}${dir}/?order=popular&page={page}`,
+    latestUrlTemplate: `${cleanBase}${dir}/?order=update&page={page}`,
     searchUrlTemplate: `${cleanBase}/?s={query}&paged={page}`,
     headers: {
       Referer: `${cleanBase}/`,
@@ -137,6 +138,7 @@ export function buildMadaraPlugin({
     },
     baseUrl: cleanBase,
     popularUrlTemplate: `${cleanBase}/${sub}/page/{page}/?m_orderby=views`,
+    latestUrlTemplate: `${cleanBase}/${sub}/page/{page}/?m_orderby=latest`,
     searchUrlTemplate: `${cleanBase}/page/{page}/?s={query}&post_type=wp-manga`,
     headers: {
       Referer: `${cleanBase}/`,
@@ -197,6 +199,7 @@ export function buildHeanCmsPlugin({
     baseUrl: cleanBase,
     responseFormat: "heancms",
     popularUrlTemplate: `${cleanApi}/query?page={page}&perPage=20&orderBy=total_views&series_type=Comic`,
+    latestUrlTemplate: `${cleanApi}/query?page={page}&perPage=20&orderBy=latest&series_type=Comic`,
     searchUrlTemplate: `${cleanApi}/query?query_string={query}&page={page}&perPage=20&orderBy=total_views&series_type=Comic`,
     chaptersUrlTemplate: `${cleanApi}/series/{mangaId}`,
     pagesUrlTemplate: `${cleanApi}/chapter/{chapterId}`,
@@ -232,6 +235,7 @@ export function buildMangaBoxPlugin({
     },
     baseUrl: cleanBase,
     popularUrlTemplate: `${cleanBase}/genre-all/{page}?type=topview`,
+    latestUrlTemplate: `${cleanBase}/genre-all/{page}?type=latest`,
     searchUrlTemplate: `${cleanBase}/search/story/{query}?page={page}`,
     headers: {
       Referer: `${cleanBase}/`,

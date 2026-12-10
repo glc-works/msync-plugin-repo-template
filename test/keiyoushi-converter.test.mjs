@@ -162,6 +162,25 @@ test("importFromKeiyoushiSourceDir converts multisrc fixtures, enforces NSFW fil
     });
     assert.equal(manReport.converted.length, 1);
     assert.equal(manReport.converted[0].pluginId, "en.my-box");
+
+    // Verify modern src/<lang>/<site>/build.gradle.kts layout with `theme = "madara"`
+    const modernDir = path.join(tmp, "modern-repo", "src", "id", "modernkomik");
+    fs.mkdirSync(modernDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(modernDir, "build.gradle.kts"),
+      'name = "Modern Komik"\nlang = "id"\nbaseUrl = "https://modernkomik.example"\nversionCode = 3\ntheme = "madara"\n',
+    );
+    const modernReport = importFromKeiyoushiSourceDir({
+      sourceDir: path.join(tmp, "modern-repo"),
+      outDir: pluginsDir,
+      cleanOut: true,
+    });
+    assert.equal(modernReport.converted.length, 1);
+    const modernBundle = JSON.parse(
+      fs.readFileSync(path.join(pluginsDir, modernReport.converted[0].file), "utf8"),
+    );
+    assert.equal(modernBundle.latestUrlTemplate, "https://modernkomik.example/manga/page/{page}/?m_orderby=latest");
+    assert.equal(modernBundle.chaptersMethod, "POST");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

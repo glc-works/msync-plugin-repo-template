@@ -150,14 +150,29 @@ export function parseMultisrcKotlinOverride(kotlinText, templateName, gradleInfo
   };
 }
 
-function parseBuildGradle(gradlePath) {
-  if (!fs.existsSync(gradlePath)) return {};
-  const text = fs.readFileSync(gradlePath, "utf8");
-  const extName = text.match(/extName\s*=\s*['"]([^'"]+)['"]/)?.[1];
-  const extVersionCode = text.match(/extVersionCode\s*=\s*(\d+)/)?.[1];
-  const isNsfw = /isNsfw\s*=\s*true/.test(text);
+function parseBuildGradle(siteDir) {
+  const groovyPath = path.join(siteDir, "build.gradle");
+  const ktsPath = path.join(siteDir, "build.gradle.kts");
+  const target = fs.existsSync(ktsPath) ? ktsPath : groovyPath;
+  if (!fs.existsSync(target)) return {};
+  const text = fs.readFileSync(target, "utf8");
+  const extName =
+    text.match(/(?:extName|name)\s*=\s*['"]([^'"]+)['"]/)?.[1];
+  const extVersionCode =
+    text.match(/(?:extVersionCode|versionCode)\s*=\s*(\d+)/)?.[1];
+  const baseUrl =
+    text.match(/baseUrl\s*=\s*['"](https:\/\/[^'"]+)['"]/)?.[1];
+  const lang =
+    text.match(/\blang\s*=\s*['"]([^'"]+)['"]/)?.[1];
+  const theme =
+    text.match(/\btheme\s*=\s*['"]([^'"]+)['"]/)?.[1]?.toLowerCase();
+  const isNsfw =
+    /isNsfw\s*=\s*true/.test(text) || /contentWarning\s*=\s*['"]?nsfw/i.test(text);
   return {
     extName,
+    baseUrl,
+    lang,
+    theme,
     version: extVersionCode ? `1.0.${extVersionCode}` : "1.0.0",
     isNsfw,
   };
@@ -175,8 +190,9 @@ export function importFromKeiyoushiSourceDir({
   const allowedLangs = langs ? new Set(langs.map((l) => l.trim().toLowerCase())) : null;
 
   const overridesRoot = path.join(sourceDir, "multisrc", "overrides");
-  if (!fs.existsSync(overridesRoot)) {
-    throw new Error(`Expected multisrc/overrides directory under ${sourceDir}`);
+  const srcRoot = path.join(sourceDir, "src");
+  if (!fs.existsSync(overridesRoot) && !fs.existsSync(srcRoot)) {
+    throw new Error(`Expected multisrc/overrides or src directory under ${sourceDir}`);
   }
 
   fs.mkdirSync(outDir, { recursive: true });
@@ -191,74 +207,128 @@ export function importFromKeiyoushiSourceDir({
   const report = { converted: [], skipped: [] };
   const seenIds = new Set();
 
-  for (const tpl of allowedTemplates) {
-    const tplDir = path.join(overridesRoot, tpl);
-    if (!fs.existsSync(tplDir)) continue;
+  const emitSpec = (siteLabel, spec) => {
+    if (spec.isNsfw && !includeNsfw) {
+      report.skipped.push({ site: siteLabel, reason: "nsfw-filtered" });
+      return;
+    }
+    if (allowedLangs && !allowedLangs.has(spec.lang)) {
+      report.skipped.push({ site: siteLabel, reason: `lang-filtered:${spec.lang}` });
+      return;
+    }
 
-    for (const siteEntry of fs.readdirSync(tplDir, { withFileTypes: true })) {
-      if (!siteEntry.isDirectory()) continue;
-      const siteDir = path.join(tplDir, siteEntry.name);
-      const gradleInfo = parseBuildGradle(path.join(siteDir, "build.gradle"));
-      const ktFiles = walkFiles(siteDir, (p) => p.endsWith(".kt"));
-      if (ktFiles.length === 0) {
-        report.skipped.push({ site: `${tpl}/${siteEntry.name}`, reason: "no-kt-file" });
-        continue;
-      }
+    let pluginId = spec.pluginId;
+    if (seenIds.has(pluginId)) {
+      pluginId = `${pluginId}-${spec.template}`.slice(0, 64);
+    }
+    if (seenIds.has(pluginId)) return;
+    seenIds.add(pluginId);
 
-      let matched = false;
-      for (const ktPath of ktFiles) {
-        const text = fs.readFileSync(ktPath, "utf8");
-        const parsed = parseMultisrcKotlinOverride(text, tpl, gradleInfo);
-        if (!parsed.ok) {
-          report.skipped.push({ site: `${tpl}/${siteEntry.name}`, reason: parsed.reason });
+    try {
+      const bundle = buildPluginFromTemplate(spec.template, { ...spec, pluginId });
+      const filename = `${pluginId}.msync-src.json`;
+      validatePluginBundle(bundle, filename);
+      fs.writeFileSync(
+        path.join(outDir, filename),
+        `${JSON.stringify(bundle, null, 2)}\n`,
+        "utf8",
+      );
+      report.converted.push({
+        pluginId,
+        name: bundle.manifest.name,
+        lang: bundle.manifest.lang,
+        template: spec.template,
+        isNsfw: bundle.manifest.isNsfw,
+        file: filename,
+      });
+    } catch (err) {
+      report.skipped.push({
+        site: siteLabel,
+        reason: `validation-failed:${err.message}`,
+      });
+    }
+  };
+
+  // 1. Legacy multisrc/overrides/<template>/<site>/
+  if (fs.existsSync(overridesRoot)) {
+    for (const tpl of allowedTemplates) {
+      const tplDir = path.join(overridesRoot, tpl);
+      if (!fs.existsSync(tplDir)) continue;
+
+      for (const siteEntry of fs.readdirSync(tplDir, { withFileTypes: true })) {
+        if (!siteEntry.isDirectory()) continue;
+        const siteDir = path.join(tplDir, siteEntry.name);
+        const gradleInfo = parseBuildGradle(siteDir);
+        const ktFiles = walkFiles(siteDir, (p) => p.endsWith(".kt"));
+        if (ktFiles.length === 0) {
+          report.skipped.push({ site: `${tpl}/${siteEntry.name}`, reason: "no-kt-file" });
           continue;
         }
-        const spec = parsed.spec;
-        if (spec.isNsfw && !includeNsfw) {
-          report.skipped.push({ site: `${tpl}/${siteEntry.name}`, reason: "nsfw-filtered" });
-          matched = true;
+
+        for (const ktPath of ktFiles) {
+          const text = fs.readFileSync(ktPath, "utf8");
+          const parsed = parseMultisrcKotlinOverride(text, tpl, gradleInfo);
+          if (!parsed.ok) {
+            report.skipped.push({ site: `${tpl}/${siteEntry.name}`, reason: parsed.reason });
+            continue;
+          }
+          emitSpec(`${tpl}/${siteEntry.name}`, parsed.spec);
           break;
         }
-        if (allowedLangs && !allowedLangs.has(spec.lang)) {
-          report.skipped.push({ site: `${tpl}/${siteEntry.name}`, reason: `lang-filtered:${spec.lang}` });
-          matched = true;
-          break;
-        }
-
-        let pluginId = spec.pluginId;
-        if (seenIds.has(pluginId)) {
-          pluginId = `${pluginId}-${tpl}`.slice(0, 64);
-        }
-        seenIds.add(pluginId);
-
-        try {
-          const bundle = buildPluginFromTemplate(spec.template, { ...spec, pluginId });
-          const filename = `${pluginId}.msync-src.json`;
-          validatePluginBundle(bundle, filename);
-          fs.writeFileSync(
-            path.join(outDir, filename),
-            `${JSON.stringify(bundle, null, 2)}\n`,
-            "utf8",
-          );
-          report.converted.push({
-            pluginId,
-            name: bundle.manifest.name,
-            lang: bundle.manifest.lang,
-            template: spec.template,
-            isNsfw: bundle.manifest.isNsfw,
-            file: filename,
-          });
-        } catch (err) {
-          report.skipped.push({
-            site: `${tpl}/${siteEntry.name}`,
-            reason: `validation-failed:${err.message}`,
-          });
-        }
-        matched = true;
-        break;
       }
-      if (!matched) {
-        // Already recorded skip reasons per file
+    }
+  }
+
+  // 2. Modern src/<lang>/<site>/build.gradle.kts with `theme = "..."`
+  if (fs.existsSync(srcRoot)) {
+    for (const langEntry of fs.readdirSync(srcRoot, { withFileTypes: true })) {
+      if (!langEntry.isDirectory()) continue;
+      const langDir = path.join(srcRoot, langEntry.name);
+      for (const siteEntry of fs.readdirSync(langDir, { withFileTypes: true })) {
+        if (!siteEntry.isDirectory()) continue;
+        const siteDir = path.join(langDir, siteEntry.name);
+        const gradleInfo = parseBuildGradle(siteDir);
+        const rawTheme = gradleInfo.theme;
+        if (!rawTheme) continue;
+        const normalizedTheme = rawTheme === "madaranoajax" ? "madara" : rawTheme;
+        if (!allowedTemplates.has(normalizedTheme)) continue;
+
+        const ktFiles = walkFiles(siteDir, (p) => p.endsWith(".kt"));
+        const combinedKt = ktFiles.map((p) => fs.readFileSync(p, "utf8")).join("\n");
+        const unsupported = UNSUPPORTED_OVERRIDE_MARKERS.find((m) => combinedKt.includes(m));
+        if (unsupported) {
+          report.skipped.push({
+            site: `src/${langEntry.name}/${siteEntry.name}`,
+            reason: `custom-logic:${unsupported}`,
+          });
+          continue;
+        }
+
+        if (gradleInfo.extName && gradleInfo.baseUrl) {
+          const lang = (gradleInfo.lang || langEntry.name).toLowerCase();
+          emitSpec(`src/${langEntry.name}/${siteEntry.name}`, {
+            template: normalizedTheme,
+            pluginId: slugifyPluginId(lang, gradleInfo.extName),
+            name: gradleInfo.extName,
+            baseUrl: gradleInfo.baseUrl,
+            lang,
+            isNsfw: gradleInfo.isNsfw,
+            version: gradleInfo.version,
+            useAjaxChapters: rawTheme !== "madaranoajax",
+          });
+        } else if (ktFiles.length > 0) {
+          for (const ktPath of ktFiles) {
+            const parsed = parseMultisrcKotlinOverride(
+              fs.readFileSync(ktPath, "utf8"),
+              normalizedTheme,
+              gradleInfo,
+            );
+            if (parsed.ok) {
+              emitSpec(`src/${langEntry.name}/${siteEntry.name}`, parsed.spec);
+              break;
+            }
+          }
+        }
       }
     }
   }
