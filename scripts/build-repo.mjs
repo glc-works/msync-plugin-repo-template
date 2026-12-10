@@ -98,23 +98,41 @@ export function validatePluginBundle(bundle, filename) {
     }
   }
 
-  const checkTemplate = (tpl, label) => {
+  const checkTemplate = (tpl, label, baseForMangaUrl = null) => {
     const substituted = String(tpl || "")
       .replaceAll("{query}", "test")
       .replaceAll("{page}", "1")
       .replaceAll("{mangaId}", "test")
+      .replaceAll("{mangaUrl}", baseForMangaUrl ? `${baseForMangaUrl.replace(/\/+$/, "")}/manga/test` : "https://example.invalid/manga/test")
       .replaceAll("{chapterId}", "test");
     assertHttpsPublicUrl(substituted, `${filename} ${label}`, m.allowedHosts);
   };
 
   if (kind === "declarative_json") {
+    if (bundle.baseUrl) assertHttpsPublicUrl(bundle.baseUrl, `${filename} baseUrl`, m.allowedHosts);
     checkTemplate(bundle.searchUrlTemplate, "searchUrlTemplate");
+    if (bundle.popularUrlTemplate) checkTemplate(bundle.popularUrlTemplate, "popularUrlTemplate");
     checkTemplate(bundle.chaptersUrlTemplate, "chaptersUrlTemplate");
     checkTemplate(bundle.pagesUrlTemplate, "pagesUrlTemplate");
+    if (
+      bundle.responseFormat &&
+      !["msync", "heancms", "iken"].includes(String(bundle.responseFormat).toLowerCase())
+    ) {
+      throw new Error(`${filename}: unsupported responseFormat '${bundle.responseFormat}'`);
+    }
   } else if (kind === "declarative_html") {
     assertHttpsPublicUrl(bundle.baseUrl, `${filename} baseUrl`, m.allowedHosts);
     checkTemplate(bundle.searchUrlTemplate, "searchUrlTemplate");
-    if (bundle.chaptersUrlTemplate) checkTemplate(bundle.chaptersUrlTemplate, "chaptersUrlTemplate");
+    if (bundle.popularUrlTemplate) checkTemplate(bundle.popularUrlTemplate, "popularUrlTemplate");
+    if (bundle.chaptersUrlTemplate) {
+      checkTemplate(bundle.chaptersUrlTemplate, "chaptersUrlTemplate", bundle.baseUrl);
+    }
+    if (
+      bundle.chaptersMethod &&
+      !["GET", "POST"].includes(String(bundle.chaptersMethod).toUpperCase())
+    ) {
+      throw new Error(`${filename}: unsupported chaptersMethod '${bundle.chaptersMethod}'`);
+    }
     if (bundle.pagesUrlTemplate) checkTemplate(bundle.pagesUrlTemplate, "pagesUrlTemplate");
     if (!bundle.search?.item || !bundle.search?.title || !bundle.search?.url) {
       throw new Error(`${filename}: search selectors (item, title, url) are required`);
@@ -124,6 +142,14 @@ export function validatePluginBundle(bundle, filename) {
     }
     if (!bundle.pages?.image) {
       throw new Error(`${filename}: pages.image selector is required`);
+    }
+    if (
+      bundle.pages.scriptJsonExtractor &&
+      String(bundle.pages.scriptJsonExtractor).toLowerCase() !== "ts_reader"
+    ) {
+      throw new Error(
+        `${filename}: unsupported pages.scriptJsonExtractor '${bundle.pages.scriptJsonExtractor}'`,
+      );
     }
   } else if (kind === "wasm_sandbox") {
     if (typeof bundle.wasmBase64 !== "string" || !bundle.wasmBase64.trim()) {

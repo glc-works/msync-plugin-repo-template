@@ -38,9 +38,16 @@
         "$schema": { "type": "string" },
         "kind": { "const": "declarative_json" },
         "manifest": { "$ref": "#/$defs/manifest" },
+        "baseUrl": { "type": ["string", "null"], "pattern": "^https://" },
         "searchUrlTemplate": { "type": "string", "pattern": "^https://" },
+        "popularUrlTemplate": { "type": ["string", "null"], "pattern": "^https://" },
         "chaptersUrlTemplate": { "type": "string", "pattern": "^https://" },
-        "pagesUrlTemplate": { "type": "string", "pattern": "^https://" }
+        "pagesUrlTemplate": { "type": "string", "pattern": "^https://" },
+        "responseFormat": { "type": ["string", "null"], "enum": ["msync", "heancms", "iken", null] },
+        "headers": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
       }
     },
     "declarativeHtmlBundle": {
@@ -52,7 +59,10 @@
         "manifest": { "$ref": "#/$defs/manifest" },
         "baseUrl": { "type": "string", "pattern": "^https://" },
         "searchUrlTemplate": { "type": "string", "pattern": "^https://" },
-        "chaptersUrlTemplate": { "type": ["string", "null"], "pattern": "^https://" },
+        "popularUrlTemplate": { "type": ["string", "null"], "pattern": "^https://" },
+        "chaptersUrlTemplate": { "type": ["string", "null"] },
+        "chaptersMethod": { "type": ["string", "null"], "enum": ["GET", "POST", null] },
+        "chaptersSuffix": { "type": ["string", "null"] },
         "pagesUrlTemplate": { "type": ["string", "null"], "pattern": "^https://" },
         "search": {
           "type": "object",
@@ -83,7 +93,8 @@
           "required": ["image"],
           "properties": {
             "image": { "type": "string", "minLength": 1 },
-            "imageAttr": { "type": ["string", "null"] }
+            "imageAttr": { "type": ["string", "null"] },
+            "scriptJsonExtractor": { "type": ["string", "null"], "enum": ["ts_reader", null] }
           }
         },
         "headers": {

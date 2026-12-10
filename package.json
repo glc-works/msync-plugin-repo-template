@@ -9,6 +9,7 @@
     "build": "node scripts/build-repo.mjs",
     "build:dry": "node scripts/build-repo.mjs --ephemeral",
     "verify": "node scripts/verify-repo.mjs",
+    "import:keiyoushi": "node scripts/import-keiyoushi.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "engines": {

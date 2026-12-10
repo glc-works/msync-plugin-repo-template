@@ -94,6 +94,37 @@ msync plugin verify-repo dist/index.json --allowed-host <your-user>.github.io --
 
 ---
 
+## Converting Multisrc Templates (`mangathemesia`, `madara`, `heancms`, `iken`, `mangabox`)
+
+This template includes a generic BYOR converter (`scripts/import-keiyoushi.mjs`) and template factories (`scripts/templates.mjs`) for the 4 largest multi-site manga CMS families supported natively by `msync-sources` v0.5.0+:
+
+- **`mangathemesia`** — WP-Manga / MangaStream (`ts_reader.run` JSON page extraction + CSS fallback)
+- **`madara`** — WordPress Madara (`POST /ajax/chapters/` + `Referer` & `X-Requested-With`)
+- **`heancms` / `iken`** — REST JSON API (`responseFormat: "heancms"`)
+- **`mangabox`** — MangaBox / Manganato HTML layout
+
+### Local CLI Conversion
+```bash
+# Convert from a local checkout of a Keiyoushi-compatible extensions-source tree:
+npm run import:keiyoushi -- \
+  --source-dir /path/to/extensions-source \
+  --templates mangathemesia,madara,heancms,iken,mangabox \
+  --langs id,en,all \
+  --clean
+
+# Or convert from your own JSON list of sites:
+npm run import:keiyoushi -- --manifest my-sources.json --clean
+```
+*(Overrides requiring custom JVM/QuickJS/Bitmap decryptors are automatically skipped with a transparent report; NSFW sources are excluded unless `--include-nsfw` is passed.)*
+
+### One-Click GitHub Actions Import & Deploy
+After forking this repo and setting `MSYNC_REPO_SEED_HEX` + GitHub Pages:
+1. Open **Actions → Import Multisrc & Deploy Plugin Repo (BYOR) → Run workflow**.
+2. Enter your own `source_repo_url`, desired `templates`, and `langs`.
+3. GitHub Actions converts, validates, Ed25519-signs `dist/index.json`, and publishes to your GitHub Pages URL.
+
+---
+
 ## Security Rules Enforced by `msync-sources` v2
 - **HTTPS-only** & **SSRF/private-IP blocking** (`localhost`, `127.0.0.1`, `10.x`, `192.168.x`, IPv4-mapped IPv6 are rejected).
 - **Strict `allowedHosts` sandbox**: every request URL and extracted cover/page URL must match the plugin's declared `allowedHosts`.

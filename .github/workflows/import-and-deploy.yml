@@ -1,0 +1,95 @@
+name: Import Multisrc & Deploy Plugin Repo (BYOR)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_repo_url:
+        description: "HTTPS Git URL of a Keiyoushi-compatible extensions-source repository (BYOR — never hardcoded)"
+        required: true
+        type: string
+      templates:
+        description: "Comma-separated templates to convert"
+        required: false
+        default: "mangathemesia,madara,heancms,iken,mangabox"
+        type: string
+      langs:
+        description: "Comma-separated language codes to include (leave empty for all)"
+        required: false
+        default: "id,en,all"
+        type: string
+      include_nsfw:
+        description: "Include NSFW-tagged sources (isolated to Private Vault profiles in MSync)"
+        required: false
+        default: false
+        type: boolean
+      clean_existing:
+        description: "Remove existing example plugins before importing"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  import-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Shallow-clone user-supplied source repository
+        env:
+          SOURCE_REPO_URL: ${{ inputs.source_repo_url }}
+        run: |
+          if [[ ! "$SOURCE_REPO_URL" =~ ^https:// ]]; then
+            echo "::error::source_repo_url must use https://"
+            exit 1
+          fi
+          git clone --depth 1 "$SOURCE_REPO_URL" /tmp/ext-source
+
+      - name: Convert multisrc templates to .msync-src.json plugins
+        env:
+          TEMPLATES: ${{ inputs.templates }}
+          LANGS: ${{ inputs.langs }}
+          INCLUDE_NSFW: ${{ inputs.include_nsfw }}
+          CLEAN_EXISTING: ${{ inputs.clean_existing }}
+        run: |
+          ARGS=(--source-dir /tmp/ext-source --out-dir plugins)
+          if [ -n "$TEMPLATES" ]; then ARGS+=(--templates "$TEMPLATES"); fi
+          if [ -n "$LANGS" ]; then ARGS+=(--langs "$LANGS"); fi
+          if [ "$INCLUDE_NSFW" = "true" ]; then ARGS+=(--include-nsfw); fi
+          if [ "$CLEAN_EXISTING" = "true" ]; then ARGS+=(--clean); fi
+          node scripts/import-keiyoushi.mjs "${ARGS[@]}"
+
+      - name: Build, Ed25519-sign, and verify repository index
+        env:
+          MSYNC_REPO_SEED_HEX: ${{ secrets.MSYNC_REPO_SEED_HEX }}
+        run: |
+          if [ -z "$MSYNC_REPO_SEED_HEX" ]; then
+            echo "::error::MSYNC_REPO_SEED_HEX secret is required for deployment. Generate one with 'npm run keygen' and add it to Repository Secrets."
+            exit 1
+          fi
+          npm run build
+          npm run verify
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
