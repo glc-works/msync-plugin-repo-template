@@ -125,8 +125,30 @@ After forking this repo and setting `MSYNC_REPO_SEED_HEX` + GitHub Pages:
 
 ---
 
+## Tier-3 Sandboxed Rust WASM Plugins (`wasm-sdk/ssr-reader`)
+
+For sites that require custom request building, GraphQL/POST bodies, or complex HTML/JSON extraction beyond Tier-1/Tier-2 declarative templates, author a **Tier-3 zero-import WebAssembly plugin** (`kind: "wasm_sandbox"`):
+
+- Starter kit: [`wasm-sdk/ssr-reader/`](./wasm-sdk/ssr-reader/) implements the `msync_plugin_abi = 1` sans-I/O ABI (`memory`, `msync_alloc`, `msync_build_request`, `msync_parse_response`) including `sort`, `status`, `genre`, and `hideLocked` search filters.
+- Requirements: Rust toolchain with `rustup target add wasm32-unknown-unknown`.
+- Build & package into a validated `.msync-src.json`:
+
+```bash
+npm run build:wasm -- \
+  --crate wasm-sdk/ssr-reader \
+  --plugin-id en.my-ssr-site \
+  --name "My SSR Site" \
+  --lang en \
+  --host api.example.org \
+  --out plugins/en.my-ssr-site.msync-src.json
+```
+
+`npm run build` automatically validates every `wasm_sandbox` bundle with `WebAssembly.Module` to guarantee **zero host imports** and all required ABI exports before signing `dist/index.json`.
+
+---
+
 ## Security Rules Enforced by `msync-sources` v2
-- **HTTPS-only** & **SSRF/private-IP blocking** (`localhost`, `127.0.0.1`, `10.x`, `192.168.x`, IPv4-mapped IPv6 are rejected).
+- **HTTPS-only** & **SSRF/private-IP blocking** (`localhost`, `127.0.0.1`, `10.x`, `172.16.0.0/12`, `192.168.x`, `100.64.0.0/10`, `fc00::/7`, IPv4-mapped IPv6 are rejected).
 - **Strict `allowedHosts` sandbox**: every request URL and extracted cover/page URL must match the plugin's declared `allowedHosts`.
 - **Profile NSFW isolation**: plugins with `"isNsfw": true` are completely hidden & blocked in Standard profiles (`NsfwPolicy::Block`) and only visible in explicitly opted-in Vault profiles (`NsfwPolicy::Allow`).
 - **Zero CAPTCHA/anti-bot bypass**: interactive Cloudflare/Turnstile pages return `ChallengeRequired` cleanly.

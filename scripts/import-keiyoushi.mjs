@@ -52,6 +52,75 @@ function walkFiles(dir, predicate, acc = []) {
 }
 
 /**
+ * Extracts the balanced argument substring inside `: ThemeName(...)` while respecting
+ * quoted string literals and nested calls like `SimpleDateFormat("...", Locale.US)`.
+ */
+function extractConstructorArgs(kotlinText) {
+  const headerRe = /:\s*(?:MangaThemesia|Madara|HeanCms|Iken|MangaBox)\s*\(/m;
+  const headerMatch = headerRe.exec(kotlinText);
+  if (!headerMatch) return null;
+  let i = headerMatch.index + headerMatch[0].length;
+  let depth = 1;
+  let inString = false;
+  let escaped = false;
+  const start = i;
+  for (; i < kotlinText.length; i++) {
+    const ch = kotlinText[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "(") {
+      depth++;
+    } else if (ch === ")") {
+      depth--;
+      if (depth === 0) {
+        return kotlinText.slice(start, i);
+      }
+    }
+  }
+  return null;
+}
+
+function extractKotlinPropertyOverrides(kotlinText, argsRaw, tpl, baseUrl, stringLiterals = []) {
+  const mangaUrlDirMatch =
+    argsRaw.match(/mangaUrlDirectory\s*=\s*"([^"]+)"/) ||
+    kotlinText.match(/override\s+val\s+mangaUrlDirectory\s*=\s*"([^"]+)"/) ||
+    (tpl === "mangathemesia"
+      ? stringLiterals
+          .filter((s) => s.startsWith("/") && !s.startsWith("//"))
+          .map((s) => [s, s])[0]
+      : null);
+  const mangaSubStringMatch = kotlinText.match(
+    /override\s+val\s+mangaSubString\s*=\s*"([^"]+)"/,
+  );
+  const apiUrlMatch =
+    argsRaw.match(/apiUrl\s*=\s*"(https:\/\/[^"]+)"/) ||
+    kotlinText.match(/override\s+val\s+apiUrl\s*=\s*"(https:\/\/[^"]+)"/) ||
+    (tpl === "heancms" || tpl === "iken"
+      ? stringLiterals
+          .filter((s) => s.startsWith("https://") && s !== baseUrl)
+          .map((s) => [s, s])[0]
+      : null);
+  const disableAjax =
+    /override\s+val\s+useNewChapterEndpoint\s*=\s*false/.test(kotlinText);
+  return {
+    mangaUrlDirectory: mangaUrlDirMatch ? mangaUrlDirMatch[1] : undefined,
+    mangaSubString: mangaSubStringMatch ? mangaSubStringMatch[1] : undefined,
+    apiUrl: apiUrlMatch ? apiUrlMatch[1] : undefined,
+    disableAjax,
+  };
+}
+
+/**
  * Parses a single Keiyoushi multisrc Kotlin override file into a normalized source descriptor.
  * Returns `{ ok: true, spec }` or `{ ok: false, reason }`.
  */
@@ -68,22 +137,44 @@ export function parseMultisrcKotlinOverride(kotlinText, templateName, gradleInfo
   }
 
   // Match constructor call like:
-  // class Foo : MangaThemesia("Site Name", "https://site.example", "id", "/komik")
+  // class Foo : MangaThemesia("Site Name", "https://site.example", "id", "/komik", SimpleDateFormat("...", Locale.US))
   // class Bar : Madara("Site Name", "https://site.example", "en")
   // class Baz : HeanCms("Site Name", "https://site.example", "en", "https://api.site.example")
-  const ctorRe =
-    /:\s*(?:MangaThemesia|Madara|HeanCms|Iken|MangaBox)\s*\(([\s\S]*?)\)\s*(?:\{|$)/m;
-  const match = kotlinText.match(ctorRe);
-  if (!match) {
+  const argsRaw = extractConstructorArgs(kotlinText);
+  if (argsRaw === null) {
     return { ok: false, reason: "no-standard-constructor" };
   }
 
-  const argsRaw = match[1];
+  // Extract top-level string literals only (depth 0) so strings inside nested calls
+  // like SimpleDateFormat("MMM dd, yyyy", Locale.US) aren't mistaken for constructor args.
   const stringLiterals = [];
-  const strRe = /"((?:\\.|[^"\\])*)"/g;
-  let m;
-  while ((m = strRe.exec(argsRaw)) !== null) {
-    stringLiterals.push(m[1].replace(/\\"/g, '"'));
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let strStart = -1;
+  for (let i = 0; i < argsRaw.length; i++) {
+    const ch = argsRaw[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        if (depth === 0) {
+          stringLiterals.push(argsRaw.slice(strStart, i).replace(/\\"/g, '"'));
+        }
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      strStart = i + 1;
+    } else if (ch === "(") {
+      depth++;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+    }
   }
 
   const namedArg = (key) => {
@@ -106,28 +197,13 @@ export function parseMultisrcKotlinOverride(kotlinText, templateName, gradleInfo
     return { ok: false, reason: "missing-name-or-https-baseUrl" };
   }
 
-  // Optional template-specific overrides
-  const mangaUrlDirMatch =
-    argsRaw.match(/mangaUrlDirectory\s*=\s*"([^"]+)"/) ||
-    kotlinText.match(/override\s+val\s+mangaUrlDirectory\s*=\s*"([^"]+)"/) ||
-    (tpl === "mangathemesia"
-      ? stringLiterals
-          .filter((s) => s.startsWith("/") && !s.startsWith("//"))
-          .map((s) => [s, s])[0]
-      : null);
-  const mangaSubStringMatch = kotlinText.match(
-    /override\s+val\s+mangaSubString\s*=\s*"([^"]+)"/,
+  const overrides = extractKotlinPropertyOverrides(
+    kotlinText,
+    argsRaw,
+    tpl,
+    baseUrl,
+    stringLiterals,
   );
-  const apiUrlMatch =
-    argsRaw.match(/apiUrl\s*=\s*"(https:\/\/[^"]+)"/) ||
-    kotlinText.match(/override\s+val\s+apiUrl\s*=\s*"(https:\/\/[^"]+)"/) ||
-    (tpl === "heancms" || tpl === "iken"
-      ? stringLiterals
-          .filter((s) => s.startsWith("https://") && s !== baseUrl)
-          .map((s) => [s, s])[0]
-      : null);
-  const disableAjax =
-    /override\s+val\s+useNewChapterEndpoint\s*=\s*false/.test(kotlinText);
 
   const isNsfw = Boolean(gradleInfo.isNsfw);
   const version = gradleInfo.version || "1.0.0";
@@ -142,10 +218,10 @@ export function parseMultisrcKotlinOverride(kotlinText, templateName, gradleInfo
       lang: lang.trim().toLowerCase(),
       isNsfw,
       version,
-      mangaUrlDirectory: mangaUrlDirMatch ? mangaUrlDirMatch[1] : undefined,
-      mangaSubString: mangaSubStringMatch ? mangaSubStringMatch[1] : undefined,
-      apiUrl: apiUrlMatch ? apiUrlMatch[1] : undefined,
-      useAjaxChapters: !disableAjax,
+      mangaUrlDirectory: overrides.mangaUrlDirectory,
+      mangaSubString: overrides.mangaSubString,
+      apiUrl: overrides.apiUrl,
+      useAjaxChapters: !overrides.disableAjax,
     },
   };
 }
@@ -306,6 +382,13 @@ export function importFromKeiyoushiSourceDir({
 
         if (gradleInfo.extName && gradleInfo.baseUrl) {
           const lang = (gradleInfo.lang || langEntry.name).toLowerCase();
+          const argsRaw = extractConstructorArgs(combinedKt) || "";
+          const overrides = extractKotlinPropertyOverrides(
+            combinedKt,
+            argsRaw,
+            normalizedTheme,
+            gradleInfo.baseUrl,
+          );
           emitSpec(`src/${langEntry.name}/${siteEntry.name}`, {
             template: normalizedTheme,
             pluginId: slugifyPluginId(lang, gradleInfo.extName),
@@ -314,7 +397,10 @@ export function importFromKeiyoushiSourceDir({
             lang,
             isNsfw: gradleInfo.isNsfw,
             version: gradleInfo.version,
-            useAjaxChapters: rawTheme !== "madaranoajax",
+            mangaUrlDirectory: overrides.mangaUrlDirectory,
+            mangaSubString: overrides.mangaSubString,
+            apiUrl: overrides.apiUrl,
+            useAjaxChapters: rawTheme !== "madaranoajax" && !overrides.disableAjax,
           });
         } else if (ktFiles.length > 0) {
           for (const ktPath of ktFiles) {
