@@ -11,6 +11,7 @@
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateEd25519RepoKeyPair, seedHexToKeyPair } from "./keygen.mjs";
@@ -18,7 +19,59 @@ import { generateEd25519RepoKeyPair, seedHexToKeyPair } from "./keygen.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(__dirname, "..");
 
-const PRIVATE_HOST_RE = /^(localhost|.*\.localhost|.*\.local|.*\.internal|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?|\[?fe80:|\[?fc|\[?fd)/i;
+function isPrivateIpv4(ip) {
+  const parts = ip.split(".").map((p) => Number(p));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 255 && parts[1] === 255 && parts[2] === 255 && parts[3] === 255)
+  );
+}
+
+export function isPrivateOrReservedHost(rawHost) {
+  let host = String(rawHost || "").trim().toLowerCase().replace(/\.$/, "");
+  if (!host) return true;
+  if (host.startsWith("[") && host.endsWith("]")) {
+    host = host.slice(1, -1);
+  }
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    return true;
+  }
+  const ipVer = net.isIP(host);
+  if (ipVer === 4) {
+    return isPrivateIpv4(host);
+  }
+  if (ipVer === 6) {
+    if (host === "::" || host === "::1") return true;
+    const mappedDotted = host.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+    if (mappedDotted) return isPrivateIpv4(mappedDotted[1]);
+    const mappedHex = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1], 16);
+      const lo = parseInt(mappedHex[2], 16);
+      return isPrivateIpv4(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
+    }
+    const firstHextet = host.split(":")[0];
+    if (/^fe[89ab][0-9a-f]?$/i.test(firstHextet) || /^f[cd][0-9a-f]{2}$/i.test(firstHextet)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -29,7 +82,7 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-function assertHttpsPublicUrl(rawUrl, label, allowedHosts = null) {
+export function assertHttpsPublicUrl(rawUrl, label, allowedHosts = null) {
   let parsed;
   try {
     parsed = new URL(String(rawUrl || "").trim());
@@ -43,7 +96,7 @@ function assertHttpsPublicUrl(rawUrl, label, allowedHosts = null) {
     throw new Error(`${label} must not embed credentials`);
   }
   const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
-  if (!host || PRIVATE_HOST_RE.test(host)) {
+  if (!host || isPrivateOrReservedHost(host)) {
     throw new Error(`${label} cannot target private/loopback host '${host}'`);
   }
   if (Array.isArray(allowedHosts)) {
@@ -93,8 +146,19 @@ export function validatePluginBundle(bundle, filename) {
   }
   for (const h of m.allowedHosts) {
     const clean = String(h || "").trim().toLowerCase();
-    if (!clean || PRIVATE_HOST_RE.test(clean)) {
+    if (!clean || isPrivateOrReservedHost(clean)) {
       throw new Error(`${filename}: disallowed private/empty host '${h}' in allowedHosts`);
+    }
+  }
+
+  if (bundle.headers !== undefined) {
+    if (!bundle.headers || typeof bundle.headers !== "object" || Array.isArray(bundle.headers)) {
+      throw new Error(`${filename}: headers must be a key-value object`);
+    }
+    for (const [k, v] of Object.entries(bundle.headers)) {
+      if (!k.trim() || /[\x00-\x1f\x7f:]/.test(k) || /[\r\n\x00]/.test(String(v ?? ""))) {
+        throw new Error(`${filename}: invalid header '${k}'`);
+      }
     }
   }
 
@@ -166,6 +230,24 @@ export function validatePluginBundle(bundle, filename) {
     }
     if (rawWasm[0] !== 0x00 || rawWasm[1] !== 0x61 || rawWasm[2] !== 0x73 || rawWasm[3] !== 0x6d) {
       throw new Error(`${filename}: decoded wasmBase64 does not start with \\0asm magic header`);
+    }
+    let wasmMod;
+    try {
+      wasmMod = new WebAssembly.Module(rawWasm);
+    } catch (err) {
+      throw new Error(`${filename}: invalid WASM module bytecode (${err.message})`);
+    }
+    const imports = WebAssembly.Module.imports(wasmMod);
+    if (imports.length > 0) {
+      throw new Error(
+        `${filename}: Tier-3 WASM plugin must have zero host imports (found ${imports[0].module}.${imports[0].name})`,
+      );
+    }
+    const exportsSet = new Set(WebAssembly.Module.exports(wasmMod).map((e) => e.name));
+    for (const reqExp of ["memory", "msync_alloc", "msync_build_request", "msync_parse_response"]) {
+      if (!exportsSet.has(reqExp)) {
+        throw new Error(`${filename}: WASM module missing required export '${reqExp}'`);
+      }
     }
   }
 
@@ -253,6 +335,9 @@ export function buildRepo({
   }
   const baseUrl = String(config.baseUrl || "").trim().replace(/\/+$/, "");
   assertHttpsPublicUrl(baseUrl, "repo.config.json baseUrl");
+  if (config.website && String(config.website).trim()) {
+    assertHttpsPublicUrl(String(config.website).trim(), "repo.config.json website");
+  }
 
   let keyPair;
   if (seedHex && seedHex.trim()) {
@@ -346,7 +431,7 @@ export function buildRepo({
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const ephemeral = process.argv.includes("--ephemeral");
   const res = buildRepo({ ephemeral });
   console.log(

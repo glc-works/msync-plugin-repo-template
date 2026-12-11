@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pubKeyHexToPublicKey } from "./keygen.mjs";
-import { validatePluginBundle } from "./build-repo.mjs";
+import { assertHttpsPublicUrl, validatePluginBundle } from "./build-repo.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DIST = path.resolve(__dirname, "../dist");
@@ -35,20 +35,19 @@ export function verifyBuiltRepo({ distDir = DEFAULT_DIST, expectedKeyHex = null 
   }
 
   const pubKey = pubKeyHexToPublicKey(index.signingKeyHex);
-  const sig = Buffer.from(signed.signatureHex, "hex");
-  if (sig.length !== 64) {
-    throw new Error("signatureHex must be 64 bytes");
+  const sigHex = String(signed.signatureHex || "").trim();
+  if (!/^[0-9a-f]{128}$/i.test(sigHex)) {
+    throw new Error("signatureHex must be 64 bytes (128 hex characters)");
   }
+  const sig = Buffer.from(sigHex, "hex");
   const validSig = crypto.verify(null, Buffer.from(signed.payloadJson, "utf8"), pubKey, sig);
   if (!validSig) {
     throw new Error("Ed25519 signature verification failed on dist/index.json");
   }
 
   for (const entry of index.plugins) {
+    assertHttpsPublicUrl(entry.pluginUrl, `index pluginUrl for ${entry.manifest?.pluginId || "unknown"}`);
     const u = new URL(entry.pluginUrl);
-    if (u.protocol !== "https:") {
-      throw new Error(`Plugin URL must use https://: ${entry.pluginUrl}`);
-    }
     const filename = decodeURIComponent(path.posix.basename(u.pathname));
     const localBundlePath = path.join(distDir, "plugins", filename);
     if (!fs.existsSync(localBundlePath)) {
@@ -61,7 +60,16 @@ export function verifyBuiltRepo({ distDir = DEFAULT_DIST, expectedKeyHex = null 
         `SHA-256 mismatch for ${filename} (expected ${entry.sha256Hex}, got ${actualSha})`,
       );
     }
-    validatePluginBundle(JSON.parse(rawBytes.toString("utf8")), filename);
+    const parsedBundle = JSON.parse(rawBytes.toString("utf8"));
+    const validatedManifest = validatePluginBundle(parsedBundle, filename);
+    if (entry.kind !== parsedBundle.kind) {
+      throw new Error(`Kind mismatch for ${filename} (index=${entry.kind}, bundle=${parsedBundle.kind})`);
+    }
+    if (entry.manifest?.pluginId !== validatedManifest.pluginId) {
+      throw new Error(
+        `pluginId mismatch for ${filename} (index=${entry.manifest?.pluginId}, bundle=${validatedManifest.pluginId})`,
+      );
+    }
   }
 
   return {
@@ -72,7 +80,7 @@ export function verifyBuiltRepo({ distDir = DEFAULT_DIST, expectedKeyHex = null 
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const keyIdx = process.argv.indexOf("--expected-key");
   const expectedKeyHex = keyIdx !== -1 ? process.argv[keyIdx + 1] : null;
   const res = verifyBuiltRepo({ expectedKeyHex });
