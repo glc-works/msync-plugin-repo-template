@@ -23,7 +23,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run template unit tests
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Run Rust Tier-3 WASM SDK unit tests
+        run: cargo test --manifest-path wasm-sdk/ssr-reader/Cargo.toml
+      - name: Run template & WASM integration tests
         run: npm test
       - name: Dry-run build & verify with ephemeral Ed25519 key
         run: |

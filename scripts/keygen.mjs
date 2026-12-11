@@ -6,15 +6,19 @@
  * - `privateSeedHex`: 32-byte raw Ed25519 private seed (store ONLY in GitHub Actions Secret `MSYNC_REPO_SEED_HEX`)
  */
 import crypto from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+const HEX_32_RE = /^[0-9a-f]{64}$/i;
 
 export function seedHexToKeyPair(seedHex) {
-  const seed = Buffer.from(String(seedHex || "").trim(), "hex");
-  if (seed.length !== 32) {
+  const clean = String(seedHex || "").trim();
+  if (!HEX_32_RE.test(clean)) {
     throw new Error("Ed25519 private seed must be exactly 32 bytes (64 hex characters)");
   }
+  const seed = Buffer.from(clean, "hex");
   const pkcs8 = Buffer.concat([PKCS8_ED25519_PREFIX, seed]);
   const privateKey = crypto.createPrivateKey({ key: pkcs8, format: "der", type: "pkcs8" });
   const publicKey = crypto.createPublicKey(privateKey);
@@ -29,10 +33,11 @@ export function seedHexToKeyPair(seedHex) {
 }
 
 export function pubKeyHexToPublicKey(pubKeyHex) {
-  const raw = Buffer.from(String(pubKeyHex || "").trim(), "hex");
-  if (raw.length !== 32) {
+  const clean = String(pubKeyHex || "").trim();
+  if (!HEX_32_RE.test(clean)) {
     throw new Error("Ed25519 public key must be exactly 32 bytes (64 hex characters)");
   }
+  const raw = Buffer.from(clean, "hex");
   const spki = Buffer.concat([SPKI_ED25519_PREFIX, raw]);
   return crypto.createPublicKey({ key: spki, format: "der", type: "spki" });
 }
@@ -42,7 +47,7 @@ export function generateEd25519RepoKeyPair() {
   return seedHexToKeyPair(seedHex);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const pair = generateEd25519RepoKeyPair();
   console.log(
     JSON.stringify(

@@ -121,3 +121,70 @@ test("validatePluginBundle rejects insecure HTTP URLs, private SSRF hosts, and n
     /magic header/i,
   );
 });
+
+test("SSRF host checks allow public fc/fd domains and block RFC1918, CGNAT, and IPv4-mapped IPv6", () => {
+  // Valid public domains starting with fc/fd must NOT be blocked
+  const ok = validatePluginBundle(
+    {
+      kind: "declarative_json",
+      manifest: {
+        pluginId: "public-fc-domain",
+        name: "FC2 Reader",
+        lang: "ja",
+        version: "1.0.0",
+        allowedHosts: ["fc2.com", "fdroid.org"],
+      },
+      searchUrlTemplate: "https://fc2.com/search?q={query}&p={page}",
+      chaptersUrlTemplate: "https://fc2.com/m/{mangaId}",
+      pagesUrlTemplate: "https://fdroid.org/c/{chapterId}",
+    },
+    "fc2.msync-src.json",
+  );
+  assert.equal(ok.pluginId, "public-fc-domain");
+
+  for (const blockedHost of ["172.16.0.1", "100.64.0.1", "[::ffff:127.0.0.1]", "[fc00::1]"]) {
+    assert.throws(
+      () =>
+        validatePluginBundle(
+          {
+            kind: "declarative_json",
+            manifest: {
+              pluginId: "bad-ip",
+              name: "Bad IP",
+              lang: "en",
+              version: "1.0.0",
+              allowedHosts: [blockedHost],
+            },
+            searchUrlTemplate: `https://${blockedHost}/search?q={query}`,
+            chaptersUrlTemplate: `https://${blockedHost}/m/{mangaId}`,
+            pagesUrlTemplate: `https://${blockedHost}/c/{chapterId}`,
+          },
+          "bad-ip.msync-src.json",
+        ),
+      /private|disallowed/i,
+    );
+  }
+
+  // Minimal valid WASM binary (\0asm v1) missing required exports must be rejected
+  assert.throws(
+    () =>
+      validatePluginBundle(
+        {
+          kind: "wasm_sandbox",
+          manifest: {
+            pluginId: "empty-wasm",
+            name: "Empty WASM",
+            lang: "en",
+            version: "1.0.0",
+            allowedHosts: ["api.example.org"],
+          },
+          wasmBase64: Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]).toString("base64"),
+        },
+        "empty-wasm.msync-src.json",
+      ),
+    /missing required export/i,
+  );
+
+  // Strict hex validation rejects trailing garbage after 64 valid hex chars
+  assert.throws(() => seedHexToKeyPair("a".repeat(64) + "zzzz"), /64 hex characters/i);
+});

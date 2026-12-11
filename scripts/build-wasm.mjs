@@ -15,6 +15,8 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { validatePluginBundle } from "./build-repo.mjs";
 
 function parseArgs(argv) {
   const args = {};
@@ -44,7 +46,7 @@ export async function packageWasmPlugin({
   isNsfw = false,
   supportsLatest = true,
   maxRequestsPerMinute = 30,
-  maxFuel = 8000000,
+  maxFuel = 5000000,
   maxMemoryPages = 64,
   outFile,
 }) {
@@ -71,22 +73,8 @@ export async function packageWasmPlugin({
   );
   const wasmBytes = fs.readFileSync(wasmPath);
 
-  // Validate compiled module implements msync_plugin_abi = 1 with ZERO host imports.
-  const mod = await WebAssembly.compile(wasmBytes);
-  const imports = WebAssembly.Module.imports(mod);
-  if (imports.length > 0) {
-    throw new Error(
-      `WASM plugin must have ZERO host imports (found: ${imports.map((i) => `${i.module}.${i.name}`).join(", ")})`,
-    );
-  }
-  const exports = new Set(WebAssembly.Module.exports(mod).map((e) => e.name));
-  for (const required of ["memory", "msync_alloc", "msync_build_request", "msync_parse_response"]) {
-    if (!exports.has(required)) {
-      throw new Error(`WASM plugin missing required export: ${required}`);
-    }
-  }
-
   const bundle = {
+    $schema: "../schemas/msync-src.schema.json",
     kind: "wasm_sandbox",
     manifest: {
       pluginId,
@@ -104,6 +92,8 @@ export async function packageWasmPlugin({
     supportsLatest: Boolean(supportsLatest),
   };
 
+  validatePluginBundle(bundle, outFile || `${pluginId}.msync-src.json`);
+
   if (outFile) {
     fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
     fs.writeFileSync(path.resolve(outFile), `${JSON.stringify(bundle, null, 2)}\n`);
@@ -111,7 +101,7 @@ export async function packageWasmPlugin({
   return { bundle, wasmSizeBytes: wasmBytes.length };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = parseArgs(process.argv);
   const crateDir = args.crate || "wasm-sdk/ssr-reader";
   const pluginId = args.id || "example-wasm-ssr-reader";
@@ -132,6 +122,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     allowedHosts: hosts,
     isNsfw: args.nsfw === "true" || args.nsfw === true,
     supportsLatest: args["supports-latest"] !== "false",
+    maxFuel: args["max-fuel"] ? Number(args["max-fuel"]) : 5000000,
+    maxMemoryPages: args["max-memory-pages"] ? Number(args["max-memory-pages"]) : 64,
+    maxRequestsPerMinute: args["max-rpm"] ? Number(args["max-rpm"]) : 30,
     outFile,
   });
   console.log(`Built & verified zero-import WASM plugin (${wasmSizeBytes} bytes) -> ${outFile}`);
