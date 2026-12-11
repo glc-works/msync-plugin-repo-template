@@ -188,3 +188,56 @@ test("SSRF host checks allow public fc/fd domains and block RFC1918, CGNAT, and 
   // Strict hex validation rejects trailing garbage after 64 valid hex chars
   assert.throws(() => seedHexToKeyPair("a".repeat(64) + "zzzz"), /64 hex characters/i);
 });
+
+test("import-keiyoushi handles nested constructor parentheses and modern src/ .kt overrides", async () => {
+  const { parseMultisrcKotlinOverride, importFromKeiyoushiSourceDir } = await import(
+    "../scripts/import-keiyoushi.mjs"
+  );
+
+  // Nested parentheses (SimpleDateFormat) must not truncate constructor parsing or pollute stringLiterals
+  const nestedKt = `
+    package eu.kanade.tachiyomi.extension.id.komikdemo
+    class KomikDemo : MangaThemesia(
+      "Komik Demo",
+      "https://komikdemo.example",
+      "id",
+      "/komik",
+      SimpleDateFormat("MMM dd, yyyy", Locale("id")),
+    ) {
+      override val hasProjectPage = true
+    }
+  `;
+  const parsed = parseMultisrcKotlinOverride(nestedKt, "mangathemesia", { version: "1.0.4" });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.spec.name, "Komik Demo");
+  assert.equal(parsed.spec.baseUrl, "https://komikdemo.example");
+  assert.equal(parsed.spec.lang, "id");
+  assert.equal(parsed.spec.mangaUrlDirectory, "/komik");
+
+  // Modern src/<lang>/<site>/ layout must still respect .kt property overrides
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "msync-keiyoushi-"));
+  try {
+    const siteDir = path.join(tmpDir, "src", "en", "custommadara");
+    fs.mkdirSync(siteDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(siteDir, "build.gradle.kts"),
+      `extName = "Custom Madara"\nbaseUrl = "https://custommadara.example"\nlang = "en"\ntheme = "madara"\nextVersionCode = 7\n`,
+    );
+    fs.writeFileSync(
+      path.join(siteDir, "CustomMadara.kt"),
+      `class CustomMadara : Madara("Custom Madara", "https://custommadara.example", "en") {\n  override val mangaSubString = "series"\n  override val useNewChapterEndpoint = false\n}\n`,
+    );
+    const outDir = path.join(tmpDir, "out");
+    const report = importFromKeiyoushiSourceDir({ sourceDir: tmpDir, outDir });
+    assert.equal(report.converted.length, 1);
+    const bundle = JSON.parse(
+      fs.readFileSync(path.join(outDir, report.converted[0].file), "utf8"),
+    );
+    assert.equal(bundle.chaptersMethod, undefined);
+    assert.ok(bundle.popularUrlTemplate.includes("/series/"));
+    assert.ok(bundle.latestUrlTemplate.includes("https://custommadara.example/series/"));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
